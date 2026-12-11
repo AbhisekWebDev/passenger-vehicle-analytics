@@ -24,13 +24,47 @@ def load_data():
     df_iea = pd.read_csv('IEA Global EV Data 2024.csv')
     return df_cars, df_macro, df_seg, df_prod, df_iea
 
+# @st.cache_resource
+# def load_model():
+#     model = joblib.load('car_price_model.joblib')
+#     features = joblib.load('model_features.joblib')
+#     new_model = joblib.load('new_car_price_model.joblib')
+#     new_features = joblib.load('new_car_features.joblib')
+#     return model, features, new_model, new_features
+
 @st.cache_resource
 def load_model():
-    model = joblib.load('car_price_model.joblib')
-    features = joblib.load('model_features.joblib')
-    new_model = joblib.load('new_car_price_model.joblib')
-    new_features = joblib.load('new_car_features.joblib')
-    return model, features, new_model, new_features
+    from sklearn.ensemble import RandomForestRegressor
+
+    df = pd.read_csv('cleaned_used_cars.csv')
+
+    # 1. Train Used Car Price Model
+    used_cols = ['Year', 'Kilometers_Driven', 'Mileage_num', 'Engine_CC', 'Power_bhp', 'Seats', 'Fuel_Type', 'Transmission']
+    X_used = pd.get_dummies(df[used_cols], columns=['Fuel_Type', 'Transmission'], drop_first=True)
+    y_used = df['Price']
+    used_model = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+    used_model.fit(X_used, y_used)
+
+    # 2. Train Brand-New Car Ex-Showroom Model
+    def parse_new_price(val):
+        if pd.isna(val):
+            return np.nan
+        parts = str(val).strip().split(' ')
+        try:
+            num = float(parts[0])
+            return num * 100.0 if (len(parts) > 1 and 'cr' in parts[1].lower()) else num
+        except ValueError:
+            return np.nan
+
+    df['New_Price_Lakhs'] = df['New_Price'].apply(parse_new_price)
+    df_new = df.dropna(subset=['New_Price_Lakhs'])
+    new_cols = ['Mileage_num', 'Engine_CC', 'Power_bhp', 'Seats', 'Fuel_Type', 'Transmission']
+    X_new = pd.get_dummies(df_new[new_cols], columns=['Fuel_Type', 'Transmission'], drop_first=True)
+    y_new = df_new['New_Price_Lakhs']
+    new_model = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+    new_model.fit(X_new, y_new)
+
+    return used_model, list(X_used.columns), new_model, list(X_new.columns)
 
 @st.cache_data(ttl=3600)  # Refresh live market data every 1 hour
 def fetch_live_market():
